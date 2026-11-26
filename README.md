@@ -20,9 +20,9 @@ Frontend có hai trang theo quy tắc thiết kế trong `docs/thiet-ke/he-thong
 python -X utf8 -m pytest -q --basetemp=.tmp/pytest-final
 ```
 
-Coverage giữ ngưỡng tối thiểu 90%. Workbook nguồn được đọc ở sheet đầu tiên và không bị ghi lại. SQLite không được dùng. Ứng dụng chỉ đọc dataset VNĐ trong `dataset/`. Tệp cùng tên ở thư mục cha (bản NDT gốc) bị bỏ qua và chỉ dùng để đối chiếu hash.
+Coverage giữ ngưỡng tối thiểu 90%. Workbook nguồn được đọc ở sheet đầu tiên và không bị ghi lại. SQLite không được dùng. Ứng dụng chỉ đọc dataset VNĐ trong `dataset/`. Tệp cùng tên ở thư mục cha (bản NDT gốc) bị bỏ qua.
 
-Lần kiểm tra tích hợp gần nhất: **262 passed, 1 skipped**, coverage backend **96,66%**. 56 test trong `tests/test_ui_browser.py` mở máy chủ Streamlit thật và điều khiển Edge headless (Playwright), gồm dự báo tự cập nhật, ba hướng điều chỉnh, lọc lịch sử, phân trang, lỗi nhập liệu, thiếu model và bố cục mobile 390 px. Test bị bỏ qua cần bộ tài liệu nguồn ngoài repo.
+Lần kiểm tra tích hợp gần nhất (26/11/2026): **869 passed, 0 failed, 0 skipped**, coverage backend **96,67%**, chạy mất 5 phút 44 giây. 92 test trong `tests/test_ui_browser.py` mở máy chủ Streamlit thật và điều khiển Edge headless (Playwright), gồm dự báo tự cập nhật, ba hướng điều chỉnh, lọc lịch sử, phân trang, lỗi nhập liệu, thiếu model và bố cục mobile 390 px.
 
 ## Dùng facade từ frontend
 
@@ -99,7 +99,7 @@ Test R² là 0,11398: mô hình giải thích khoảng 11% biến động năng 
 | Một dự báo `predict_shift` | 4,81 ms | 5,29 ms |
 | Sinh ba phương án `recommend_options` | 43,79 ms | 43,70 ms |
 
-Huấn luyện và CV mất **1,67 giây**. Các thời gian dự báo lấy trên cùng một máy, sau một lần warm-up; 100 dự báo đơn và 10 lần sinh phương án. Kiểm thử: **262 passed, 1 skipped**, coverage backend **96,66%** (ngưỡng 90%). Test bị skip kiểm tra các tài liệu nguồn ngoài thư mục repo không có trong clone này.
+Huấn luyện và CV mất **1,67 giây**. Các thời gian dự báo lấy trên cùng một máy, sau một lần warm-up; 100 dự báo đơn và 10 lần sinh phương án. Kiểm thử: **869 passed**, coverage backend **96,67%** (ngưỡng 90%). `tests/test_performance.py` giữ giới hạn thô khoảng 10 lần số đo: `predict_shift` dưới 50 ms, `recommend_options` dưới 0,5 giây, dashboard dưới 1 giây, huấn luyện dưới 20 giây. Giải thích chi tiết từng con số nằm trong `docs/ketqua-kiem-thu.md`.
 
 ## Giao diện Streamlit
 

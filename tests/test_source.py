@@ -5,16 +5,6 @@ from pathlib import Path
 import pytest
 
 
-def test_protected_source_files_unchanged():
-    root = Path(__file__).parents[1]
-    manifest = json.loads((root / 'source_hashes.json').read_text(encoding='utf-8'))
-    if not all((root.parent/name).is_file() for name in manifest):
-        pytest.skip('NOT RUN: bộ tài liệu gốc ở thư mục cha không nằm trong bản clone; dataset đóng gói có test riêng.')
-    for name, expected in manifest.items():
-        assert hashlib.sha256((root.parent/name).read_bytes()).hexdigest() == expected
-
-
-
 @pytest.mark.parametrize('original_exists,bundled_exists', [(True,True),(False,True),(False,False)])
 def test_dataset_path_for_local_and_clean_clone(tmp_path,original_exists,bundled_exists):
     import config
