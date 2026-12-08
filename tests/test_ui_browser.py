@@ -151,7 +151,7 @@ def test_product_combobox_works_with_keyboard(page, server):
     expect(page.locator("#smv-display")).to_have_text("26,16")
 
 
-def test_below_target_forecast_offers_five_adjustment_options(page, server):
+def test_below_target_forecast_offers_four_adjustment_options(page, server):
     open_app(page, server)
     pick_product(page)
     fill_shift(page, target="95")
@@ -159,11 +159,24 @@ def test_below_target_forecast_offers_five_adjustment_options(page, server):
     expect(page.locator("#prediction-status")).to_contain_text("Chưa đạt mục tiêu")
     expect(page.locator("#prediction-value")).to_contain_text("%")
     expect(page.locator("#target-gap")).to_contain_text("điểm %")
-    expect(page.locator("#option-grid > *")).to_have_count(5, timeout=20000)
+    expect(page.locator("#option-grid > *")).to_have_count(4, timeout=20000)
     expect(page.locator("#option-grid")).to_contain_text("Bổ sung nhân lực")
     expect(page.locator("#option-grid")).to_contain_text("Điều chỉnh tăng ca")
     expect(page.locator("#option-grid")).to_contain_text("Tăng tiền thưởng")
-    expect(page.locator("#option-grid")).to_contain_text("Giảm thời gian máy dừng")
+    expect(page.locator("#option-grid")).to_contain_text("Phương án kết hợp")
+
+
+def test_options_are_ranked_by_priority_with_cheapest_first(page, server):
+    open_app(page, server)
+    pick_product(page)
+    fill_shift(page, target="95")
+    cards = page.locator("#option-grid > .option-card")
+    expect(cards).to_have_count(4, timeout=20000)
+    kickers = page.locator("#option-grid .option-kicker").all_inner_texts()
+    available = [k for k in kickers if k.startswith("ƯU TIÊN")]
+    assert available == [f"ƯU TIÊN {i}" for i in range(1, len(available) + 1)]
+    assert kickers[:len(available)] == available  # không khả dụng nằm sau cùng
+    expect(cards.first).to_contain_text("ƯU TIÊN 1")
 
 
 def test_target_met_hides_adjustment_options(page, server):
@@ -326,20 +339,19 @@ def test_full_session_produces_no_console_errors(page, server):
     open_app(page, server)
     pick_product(page)
     fill_shift(page, target="95")
-    expect(page.locator("#option-grid > *")).to_have_count(5, timeout=20000)
+    expect(page.locator("#option-grid > *")).to_have_count(4, timeout=20000)
     page.click("[data-page=management]")
     expect(page.locator("#kpi-shifts")).to_have_text("1.197", timeout=20000)
     page.select_option("#product-filter", index=2)
     assert page.errors == []
 
 
-def test_missing_model_is_reported_in_vietnamese_without_internals(page, server_without_model):
+def test_missing_model_is_trained_automatically_on_first_forecast(page, server_without_model):
     open_app(page, server_without_model)
     pick_product(page)
     fill_shift(page, target="95")
-    expect(page.locator("#result-message")).to_contain_text("chưa sẵn sàng dự báo", timeout=20000)
+    expect(page.locator("#prediction-block")).to_be_visible(timeout=60000)
     expect(page.locator("#result-message")).not_to_contain_text("Traceback")
-    expect(page.locator("#prediction-block")).to_be_hidden()
     page.click("[data-page=management]")
     expect(page.locator("#kpi-shifts")).to_have_text("1.197", timeout=20000)
 
@@ -384,7 +396,7 @@ def _below_target_page(page, server, width=1280, height=900):
     open_app(page, server)
     pick_product(page)
     fill_shift(page, target="95")
-    expect(page.locator("#option-grid > *")).to_have_count(5, timeout=20000)
+    expect(page.locator("#option-grid > *")).to_have_count(4, timeout=20000)
 
 
 def test_no_visible_text_is_smaller_than_13px(page, server):
@@ -452,11 +464,7 @@ def test_apply_option_copies_it_into_the_form_and_forecast_matches(page, server)
     expect(page.locator("#prediction-value")).to_have_text(expected, timeout=20000)
 
 
-def test_apply_idle_option_lowers_idle_in_the_form(page, server):
-    _below_target_page(page, server)
-    card = page.locator("#option-grid > *").filter(has_text="Giảm thời gian máy dừng")
-    card.get_by_role("button", name="Áp dụng vào biểu mẫu").click()
-    assert int(page.input_value("#idle-input")) < 30
+# Thẻ "Giảm thời gian máy dừng" đã bị bỏ khỏi giao diện (commit 0c650be), nên không còn test áp dụng thẻ này.
 
 def test_valid_ranges_are_shown_next_to_inputs(page, server):
     open_app(page, server)
@@ -746,7 +754,7 @@ def test_apply_overtime_option_keeps_the_team_total_and_forecast(page, server):
     open_app(page, server)
     pick_product(page)
     fill_shift(page, target="95")
-    card = page.locator(".option-card:has-text('PHƯƠNG ÁN 2')")
+    card = page.locator(".option-card:has-text('Điều chỉnh tăng ca')")
     expect(card).to_be_visible(timeout=30000)
     predicted = re.search(r"\d+,\d%", card.inner_text()).group(0)
     total = _vn_number(re.search(r"→\s*([\d.,]+)", card.locator(".option-change", has_text="Tăng ca cả tổ").inner_text()).group(1))

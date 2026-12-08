@@ -314,11 +314,11 @@ def _evaluate_option(option_id: str, name: str, base: dict, baseline_value: floa
 
     achieved = [row for row in scored if row[1]["value"] >= target]
     if achieved:
-        candidate, prediction, _ = min(achieved, key=lambda row: (row[2], row[1]["value"]))
+        candidate, prediction, cost = min(achieved, key=lambda row: (row[2], row[1]["value"]))
         status = "achieved"
         reason = None
     else:
-        candidate, prediction, _ = min(scored, key=lambda row: (-row[1]["value"], row[2]))
+        candidate, prediction, cost = min(scored, key=lambda row: (-row[1]["value"], row[2]))
         status = "below_target"
         reason = f"Phương án cải thiện tốt nhất trong phạm vi tìm kiếm vẫn thiếu {target - prediction['value']:.6g} năng suất."
 
@@ -339,7 +339,22 @@ def _evaluate_option(option_id: str, name: str, base: dict, baseline_value: floa
         "surplus": max(0.0, float(prediction["value"] - target)),
         "deltas": deltas,
         "productivity_delta": float(prediction["value"] - baseline_value),
+        "cost": float(cost),
     }
+
+
+def _rank_options(options: list[dict]) -> list[dict]:
+    """Xếp phương án: đạt mục tiêu trước, rồi chi phí can thiệp thấp trước; không khả dụng xuống cuối."""
+    def key(option):
+        if not option["available"]:
+            return (2, 0.0, 0.0)
+        if option["achieved"]:
+            return (0, option["cost"], 0.0)
+        return (1, option["shortfall"], option["cost"])  # chưa đạt: ưu tiên phương án gần mục tiêu nhất
+    ranked = sorted(options, key=key)  # sort ổn định: hoà thì giữ thứ tự khai báo
+    for position, option in enumerate(ranked, 1):
+        option["rank"] = position if option["available"] else None
+    return ranked
 
 
 def recommend_options(inputs: dict) -> dict:
@@ -399,7 +414,7 @@ def recommend_options(inputs: dict) -> dict:
         combined_candidates = [combined_candidates[int(i * stride)]
                                for i in range(config.MAX_COMBINED_CANDIDATES)]
 
-    options = [
+    options = _rank_options([
         _evaluate_option("workers", names["workers"], base, baseline["value"], base["target"],
                          worker_candidates, bundle, limits, ("workers",)),
         _evaluate_option("overtime", names["overtime"], base, baseline["value"], base["target"],
@@ -410,7 +425,7 @@ def recommend_options(inputs: dict) -> dict:
                          idle_candidates, bundle, limits, ("idle",)),
         _evaluate_option("combined", names["combined"], base, baseline["value"], base["target"],
                          combined_candidates, bundle, limits, ("workers", "overtime", "bonus")),
-    ]
+    ])
     return {
         "baseline": baseline,
         "options": options,

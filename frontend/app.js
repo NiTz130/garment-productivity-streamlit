@@ -708,25 +708,27 @@ function renderOptions(runtime, data, status, prediction, stale) {
   grid.hidden = false;
   grid.replaceChildren();
   const titles = {
-    workers: ["PHƯƠNG ÁN 1", "Bổ sung nhân lực"],
-    overtime: ["PHƯƠNG ÁN 2", "Điều chỉnh tăng ca"],
-    bonus: ["PHƯƠNG ÁN 3", "Tăng tiền thưởng"],
-    combined: ["PHƯƠNG ÁN 4", "Phương án kết hợp"],
+    workers: "Bổ sung nhân lực",
+    overtime: "Điều chỉnh tăng ca",
+    bonus: "Tăng tiền thưởng",
+    combined: "Phương án kết hợp",
   };
-  const options = Array.isArray(data.recommendations.options) ? data.recommendations.options : [];
-  for (const optionId of ["workers", "overtime", "bonus", "combined"]) {
-    const option = options.find((row) => row.id === optionId);
-    if (!option) continue;
-    grid.appendChild(buildOptionCard(runtime, option, titles[optionId], optionId === "combined"));
-  }
-  const visibleOptionIds = new Set(["workers", "overtime", "bonus", "combined"]);
-  const usable = options.filter((row) => visibleOptionIds.has(row.id)
-    && row.available && row.status !== "unavailable" && finite(row.prediction?.value) !== null);
+  const visibleOptionIds = new Set(Object.keys(titles));
+  // Backend đã xếp hạng: phương án tốn ít nguồn lực nhất lên đầu, không khả dụng xuống cuối.
+  const options = (Array.isArray(data.recommendations.options) ? data.recommendations.options : [])
+    .filter((row) => visibleOptionIds.has(row.id));
+  options.forEach((option, index) => {
+    const ranked = option.available && Number.isFinite(option.rank);
+    const kicker = ranked ? `ƯU TIÊN ${index + 1}` : "CHƯA KHẢ DỤNG";
+    grid.appendChild(buildOptionCard(runtime, option, [kicker, titles[option.id]], index === 0 && ranked));
+  });
+  const usable = options.filter((row) => row.available && row.status !== "unavailable"
+    && finite(row.prediction?.value) !== null);
   const reached = usable.filter((row) => row.achieved);
   if (!usable.length) {
     summary.textContent = "Không tìm được phương án cải thiện trong giới hạn hiện tại. Hãy kiểm tra lại thông số ca hoặc trao đổi với quản lý để điều chỉnh giới hạn vận hành.";
   } else if (reached.length) {
-    summary.textContent = `${reached.length} trong ${usable.length} phương án đạt mục tiêu.`;
+    summary.textContent = `${reached.length} trong ${usable.length} phương án đạt mục tiêu. Phương án xếp trên tốn ít nguồn lực hơn.`;
   } else {
     const best = usable.reduce((a, b) => (b.prediction.value > a.prediction.value ? b : a));
     const shortfall = finite(best.difference_to_target);

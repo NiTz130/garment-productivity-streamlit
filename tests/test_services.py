@@ -72,11 +72,11 @@ def test_catalog_has_sku_product_median_smv_and_vnd_limits(monkeypatch):
         "smv_values": [10.0, 20.0], "has_multiple_smv": True, "observations": 2,
     }]
     assert result["input_limits"]["bonus"]["unit"] == "VND"
-    assert result["input_limits"]["bonus"]["max"] == 1000
+    assert result["input_limits"]["bonus"]["max"] == 50_000  # trần làm tròn lên bậc 50.000
     assert result["input_limits"]["workers"]["step"] == .5
     assert result["labor_entry"]["converted_workers_max"] == 89
     assert result["labor_entry"]["half_shift_workers_min"] == 0
-    assert result["recommendation_limits"]["bonus"]["max"] <= 1000
+    assert result["recommendation_limits"]["bonus"]["max"] <= 50_000
 
 
 def _bonus_history(bonuses):
@@ -160,7 +160,7 @@ def test_predict_validates_before_model_access_and_applies_dataset_bonus_limit(m
                   "overtime": 0, "idle": 0}
     with pytest.raises(ValueError, match="Tiền thưởng"):
         services.predict_shift(incomplete)
-    excessive = {**incomplete, "bonus": 1001}
+    excessive = {**incomplete, "bonus": 50_001}
     with pytest.raises(ValueError, match="Tiền thưởng"):
         services.predict_shift(excessive)
 
@@ -199,6 +199,51 @@ def test_recommendations_use_five_distinct_directions_and_integer_steps(monkeypa
         assert option["scope"] == "best_within_search"
 
 
+def _opt(option_id, *, available=True, achieved=True, cost=0.0, shortfall=0.0):
+    return {"id": option_id, "available": available, "achieved": achieved,
+            "cost": cost, "shortfall": shortfall}
+
+
+def test_rank_options_puts_cheapest_achieving_option_first():
+    ranked = services._rank_options([
+        _opt("combined", cost=.5), _opt("workers", cost=.2), _opt("bonus", cost=.2),
+        _opt("overtime", achieved=False, cost=.1, shortfall=.05),
+        _opt("idle", available=False),
+    ])
+    assert [o["id"] for o in ranked] == ["workers", "bonus", "combined", "overtime", "idle"]
+    assert [o["rank"] for o in ranked] == [1, 2, 3, 4, None]
+
+
+def test_rank_options_below_target_prefers_smaller_shortfall_then_cost():
+    ranked = services._rank_options([
+        _opt("a", achieved=False, cost=.1, shortfall=.2),
+        _opt("b", achieved=False, cost=.9, shortfall=.1),
+        _opt("c", achieved=False, cost=.3, shortfall=.1),
+    ])
+    assert [o["id"] for o in ranked] == ["c", "b", "a"]
+
+
+def test_rank_options_handles_empty_and_all_unavailable():
+    assert services._rank_options([]) == []
+    ranked = services._rank_options([_opt("x", available=False), _opt("y", available=False)])
+    assert [o["id"] for o in ranked] == ["x", "y"] and all(o["rank"] is None for o in ranked)
+
+
+def test_recommend_options_returns_options_ranked_by_cost(monkeypatch):
+    record = _record(_small_history())
+    bundle = _compatible_bundle(_DirectionalEstimator(), record["fingerprint"])
+    monkeypatch.setattr(services, "_get_dataset", lambda path=config.SOURCE: record)
+    monkeypatch.setattr(services, "_get_model", lambda data, path=config.MODEL: bundle)
+    options = services.recommend_options({"target": .5, "smv": 10.0, "workers": 2.0,
+                                          "overtime": 0, "bonus": 0, "idle": 0})["options"]
+    available = [o for o in options if o["available"]]
+    assert [o["rank"] for o in available] == list(range(1, len(available) + 1))
+    assert options[-1]["available"] is False  # idle không khả dụng nằm cuối
+    achieved = [o for o in available if o["achieved"]]
+    assert [o["cost"] for o in achieved] == sorted(o["cost"] for o in achieved)
+    assert achieved and all(o["cost"] > 0 for o in achieved)
+
+
 class _IdleEstimator(_DirectionalEstimator):
     def predict(self, features):
         base = super().predict(features)
@@ -226,15 +271,16 @@ def test_idle_option_only_lowers_idle_and_combined_may_use_it(monkeypatch):
 
 def test_combined_option_can_hold_bonus_at_its_ceiling(monkeypatch):
     record = _record(_small_history())
-    bundle = _compatible_bundle(_DirectionalEstimator(), record["fingerprint"])
+    # Trần thưởng nay là 50.000 VNĐ; hệ số dốc nhỏ để thưởng ở trần vẫn chưa đạt mục tiêu.
+    bundle = _compatible_bundle(_DirectionalEstimator(slope=.1), record["fingerprint"])
     monkeypatch.setattr(services, "_get_dataset", lambda: record)
     monkeypatch.setattr(services, "_get_model", lambda data: bundle)
-    inputs = {"target": .5, "smv": 10., "workers": 2.,
-              "overtime": 0, "bonus": 950, "idle": 0}
+    inputs = {"target": .8, "smv": 10., "workers": 2.,
+              "overtime": 0, "bonus": 50_000, "idle": 0}
     options = services.recommend_options(inputs)["options"]
     combined = next(option for option in options if option["id"] == "combined")
     assert combined["available"] and combined["achieved"]
-    assert combined["inputs"]["bonus"] == 950
+    assert combined["inputs"]["bonus"] == 50_000
     assert combined["deltas"]["workers"] > 0
     assert combined["deltas"]["overtime"] > 0
 
@@ -461,11 +507,17 @@ def test_model_cache_refreshes_on_file_version_and_checks_dataset(frame, tmp_pat
     path.write_bytes(b"version two is longer")
     assert services._get_model(record, path) is bundle
     assert len(calls) == 3
+    # Model của dataset khác không bị từ chối: hệ thống tự huấn luyện lại từ dataset hiện tại.
     wrong = _compatible_bundle(fingerprint="other-data")
+    retrained = _compatible_bundle(fingerprint="model-dataset")
+    trained = []
     monkeypatch.setattr(services.model, "load", lambda target: wrong)
+    monkeypatch.setattr(services.model, "train",
+                        lambda frame, dataset_hash=None: trained.append(dataset_hash) or retrained)
+    monkeypatch.setattr(services.model, "activate", lambda bundle, target=None: None)
     path.write_bytes(b"version three is different")
-    with pytest.raises(ValueError, match="Dataset vận hành đã đổi"):
-        services._get_model(record, path)
+    assert services._get_model(record, path) is retrained
+    assert trained == ["model-dataset"]
 
 
 def test_facade_reads_sources_without_changing_excel_or_sqlite():
